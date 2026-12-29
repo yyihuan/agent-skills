@@ -103,7 +103,8 @@ def submodules(root):
 
 def inventory(root):
     files = git(root, "ls-files", "-z", "-c", "-o", "--exclude-standard", "--", ".", binary=True)
-    return {p.decode() for p in files.split(b"\0") if p}
+    # 此处核对工作树，Git 索引由 audit 另查。重命名后旧路径可能仍在索引里。
+    return {p.decode() for p in files.split(b"\0") if p and os.path.lexists(root / p.decode())}
 
 
 def paths(root, refs):
@@ -239,7 +240,19 @@ def check_local(root, cat):
     for raw in info.get("dependencies", []):
         if not Path(raw).expanduser().exists():
             problems.append(f"本机依赖缺失 {raw}")
+    reviewed = info.get("reviewed_copies", {})
+    for rel, record in reviewed.items():
+        source = Path(record["source"]).expanduser()
+        copy = root / rel
+        insist(copy.resolve() == copy and any(copy.is_relative_to(root / folder(k)) for k in cat["skills"]),
+               "手册副本不在登记的 Skill 内")
+        for path, field in ((source, "source_sha256"), (copy, "copy_sha256")):
+            if not path.is_file() or hashlib.sha256(path.read_bytes()).hexdigest() != record[field]:
+                problems.append(f"手册来源或审阅版已变化，需重新审阅 {rel}")
+                break
     insist(not problems, "\n".join(problems))
+    if reviewed:
+        print(f"已核对 {len(reviewed)} 份手册的原件与审阅版摘要")
     for note in info.get("external_requirements", []):
         print("外部条件", note)
     print(f"已核对 {len(info['links'])} 个入口、{len(info.get('sources', {}))} 个外部源码和 "

@@ -55,6 +55,8 @@ cd agent-skills
 
 `install --apply` 同时更新 `../.local/installations.json`，可用 `check --local` 检测断链。各仓库按 `owner/repo` 分开记录。`links` 从入口绝对路径或 `~/` 路径映射到相对仓库的目标路径。`sources` 从导出项标识映射到上游目录，`dependencies` 列出本机必需文件。后两项由维护者按实际环境填写，自动安装保留其他记录。
 
+手册原件混有现场记录时，只收录人工审阅后的通用部分。本机记录的可选 `reviewed_copies` 用副本的库内相对路径作键，分别记录 `source`（本机原件路径）、`source_sha256` 和 `copy_sha256`。任一端内容改变都会使 `check --local` 提示复核。两份摘要分别从各自的完整文件字节计算，禁止直接同步未审阅的原件。
+
 ### 发布前
 
 在准备接管 Hook 的检出中执行 `./hub protect --apply`。它会核对远端，将本仓库及已登记子模块的发布对象和可见性绑定到各自的本地 Git 配置，遇到已有其他 Hook 时停止。运行检查要能找到 Python 3、Git 和已登录的 `gh`。本机 Hook 不会随克隆自动启用。

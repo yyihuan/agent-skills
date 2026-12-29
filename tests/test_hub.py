@@ -125,6 +125,24 @@ class LocalCase(unittest.TestCase):
         with self.assertRaises(guard.Refusal):
             hub.check(self.root, self.cat)
 
+    def test_rename_before_staging_checks_worktree_but_keeps_index_distinct(self):
+        old = self.root / "skills/writer"
+        new = self.root / "skills/editor"
+        old.rename(new)
+        entry = new / "SKILL.md"
+        entry.write_text(entry.read_text().replace("name: writer", "name: editor"))
+        self.cat["skills"]["editor"] = self.cat["skills"].pop("writer")
+        self.save_catalog()
+        with contextlib.redirect_stdout(io.StringIO()):
+            hub.check(self.root, self.cat)
+        self.assertIn("skills/writer/SKILL.md", guard.tree(self.root))
+        self.assertNotIn("skills/writer/SKILL.md", hub.inventory(self.root))
+        self.git("add", "catalog.json")
+        with self.assertRaises(guard.Refusal):
+            guard.audit(self.root, self.config)
+        self.git("add", "-A")
+        self.assertGreater(guard.audit(self.root, self.config), 0)
+
     def test_unapproved_directory_and_symlink(self):
         for name in ("../folder", "valid/../../escape", "/tmp", "invalid.name", "x//y"):
             with self.assertRaises(guard.Refusal):
@@ -260,6 +278,31 @@ class LocalCase(unittest.TestCase):
         with patch.object(hub, "replace", side_effect=OSError), self.assertRaises(OSError):
             self.install()
         self.assertEqual(list(self.destination.iterdir()), [])
+
+    def test_reviewed_copy_flags_either_change_without_copying_raw_material(self):
+        self.install()
+        record = self.base / hub.LOCAL_FILE
+        data = json.loads(record.read_text())
+        original = self.base / "handbook.md"
+        original.write_text("操作规则和现场记录")
+        rel = "skills/reference/guide.md"
+        export = self.root / rel
+        export.write_text("操作规则")
+        data[self.config[0]]["reviewed_copies"] = {
+            rel: {"source": str(original),
+                  "source_sha256": hub.hashlib.sha256(original.read_bytes()).hexdigest(),
+                  "copy_sha256": hub.hashlib.sha256(export.read_bytes()).hexdigest()}}
+        record.write_text(hub.as_json(data))
+        with contextlib.redirect_stdout(io.StringIO()):
+            hub.check_local(self.root, self.cat)
+        original.write_text("新增现场记录")
+        with self.assertRaisesRegex(guard.Refusal, "重新审阅"):
+            hub.check_local(self.root, self.cat)
+        self.assertEqual(export.read_text(), "操作规则")
+        original.write_text("操作规则和现场记录")
+        export.write_text("规则有变化")
+        with self.assertRaisesRegex(guard.Refusal, "重新审阅"):
+            hub.check_local(self.root, self.cat)
 
     def test_repair_preserves_aliases_and_file_links(self):
         self.install()

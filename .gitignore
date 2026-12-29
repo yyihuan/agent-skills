@@ -1,0 +1,27 @@
+# 个人配置、迁移记录与运行时数据
+.local/
+.env
+.env.*
+*.local.*
+*.log
+*.pem
+*.key
+*.p12
+*.pfx
+*.sqlite*
+*.db
+*.bak
+*.swp
+.DS_Store
+__pycache__/
+*.py[cod]
+.venv/
+node_modules/
+_cacache/
+.pytest_cache/
+.ruff_cache/
+coverage/
+dist/
+references/local-sources/
+# 旧的现场操作脚本只供本机追溯。
+/skills/controlled-pilot/scripts

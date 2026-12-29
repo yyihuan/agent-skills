@@ -1,0 +1,4 @@
+interface:
+  display_name: "Independent Review"
+  short_description: "Independent review with minimal context handoff"
+  default_prompt: "Use $independent-review to prepare an independent review packet and evaluate the target."

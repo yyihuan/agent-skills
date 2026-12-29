@@ -1,0 +1,4 @@
+interface:
+  display_name: "Controlled Pilot"
+  short_description: "Authorize and run a bounded real-world pilot"
+  default_prompt: "Use $controlled-pilot to assess and prepare this bounded real-world pilot."

@@ -1,0 +1,14 @@
+flowchart TD
+    A["PILOT_ASSESSMENT<br/>问题、证据与项目边界"] --> B{"入口完整？"}
+    B -->|"否"| R["RETURN<br/>返回渐进交付或前置流程"]
+    B -->|"是"| C["RISK_DECISION<br/>可达性、后果与 containment"]
+    C -->|"存在 blocker"| X["BLOCKED<br/>修复、隔离或停止"]
+    C -->|"当前切片可试用"| D["PILOT_READY<br/>完整 authorization envelope"]
+    D --> E{"已有精确授权？"}
+    E -->|"否"| F["ASK_ONCE<br/>向用户提交完整授权包并等待"]
+    F -->|"用户授权后"| G
+    E -->|"是"| G["AUTHORIZED<br/>授权范围已冻结"]
+    G --> H["EXECUTING<br/>受控执行"]
+    H -->|"偏离或门禁失效"| S["STOPPED<br/>停止、保留证据与恢复"]
+    H --> I["OBSERVING<br/>反馈与外部状态核对"]
+    I --> J["DECIDING<br/>限定结论与下一步"]

@@ -1,0 +1,12 @@
+[submodule "skills/document-diagrams"]
+	path = skills/document-diagrams
+	url = https://github.com/yyihuan/document-diagrams-skill.git
+[submodule "skills/explain-artifact"]
+	path = skills/explain-artifact
+	url = https://github.com/yyihuan/explain-artifact-skill.git
+[submodule "skills/ignorance-trial"]
+	path = skills/ignorance-trial
+	url = https://github.com/yyihuan/ignorance-trial-skill.git
+[submodule "skills/reincarnate-niuma"]
+	path = skills/reincarnate-niuma
+	url = https://github.com/yyihuan/reincarnate-niuma-skill.git

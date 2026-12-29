@@ -1,0 +1,58 @@
+{
+  "repository": "yyihuan/agent-skills",
+  "visibility": "public",
+  "skills": {
+    "skill-hub": {
+      "title": "自建 Skill 的收录、迁移、检查与发布",
+      "scope": "global",
+      "needs": "Git、uv。核验远端时还需 gh"
+    },
+    "progressive-delivery": {
+      "title": "组织实现、验证、反馈和交接",
+      "scope": "global",
+      "needs": "本机模型映射可选，按任务联用独立评审与受控试用"
+    },
+    "controlled-pilot": {
+      "title": "界定真实试用范围和授权条件",
+      "scope": "global",
+      "needs": "由目标项目提供执行权限与恢复方案"
+    },
+    "independent-review": {
+      "title": "隔离生成与评审材料，形成可复查的判断",
+      "scope": "global",
+      "needs": "同级 progressive-delivery 的模型映射",
+      "requires": [
+        "progressive-delivery"
+      ]
+    },
+    "doc-to-docx-word": {
+      "title": "保留版式，将旧 Word 文档转换为 DOCX",
+      "scope": "global",
+      "needs": "macOS、Microsoft Word、Python 3"
+    },
+    "document-diagrams": {
+      "title": "从 Mermaid 源图生成并检查 SVG",
+      "scope": "global",
+      "needs": "Node.js、npm ci",
+      "source": "submodule"
+    },
+    "explain-artifact": {
+      "title": "从读者的问题出发组织讲稿和 HTML",
+      "scope": "global",
+      "needs": "按需联用图表与澄清 Skill",
+      "source": "submodule"
+    },
+    "ignorance-trial": {
+      "title": "识别会改变决策的未知条件",
+      "scope": "global",
+      "needs": "仅重建阅读页需要 Python 和 Pandoc",
+      "source": "submodule"
+    },
+    "reincarnate-niuma": {
+      "title": "按岗位选择经历，准备简历和求职信",
+      "scope": "global",
+      "needs": "候选人的事实材料只放在申请项目",
+      "source": "submodule"
+    }
+  }
+}

@@ -1,0 +1,11 @@
+flowchart TD
+    A["FRAMING<br/>目标与关键不确定性"] --> B["DESIGN_READY<br/>最低充分设计已确认"]
+    B --> C["BUILDING<br/>构建可学习切片"]
+    C --> D["VERIFYING<br/>验证、修复与独立评审"]
+    D -->|"证据不足或发现缺陷"| R["RETURN_TO_BUILD<br/>回到构建并复验"]
+    D -->|"现有证据足以决定"| G["DECIDING<br/>形成下一步决定"]
+    D -->|"需要真实环境证据"| E["PILOT_READY<br/>授权材料已准备"]
+    E --> F["$controlled-pilot<br/>授权、执行与观察"]
+    F --> G
+    G -->|"下一轮学习"| N["NEXT_ITERATION<br/>回到目标与最低充分设计"]
+    G -->|"当前范围结论成立"| H["COMPLETE<br/>限定范围完成"]

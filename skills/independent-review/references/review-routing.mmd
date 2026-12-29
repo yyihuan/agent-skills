@@ -1,0 +1,29 @@
+flowchart TD
+    A["确认评审目标、书面规约与权限"] --> B{"目标可冻结且类型明确？"}
+    B -->|"否"| G["描述缺失的前置能力或待澄清方面"]
+    G --> H["发现当前环境的匹配 Skill"]
+    H --> I["向用户提议或报告能力缺口"]
+    B -->|"是"| T{"按用户指定的目标类型路由"}
+    T -->|"实现、diff 或构建"| C["实现 Packet"]
+    T -->|"设计或实施计划"| D["设计 Packet"]
+    T -->|"PRD、规约或验收"| E["规约 Packet"]
+    T -->|"报告、分析或运行手册"| F["通用产物 Packet"]
+    C --> J["公共协议加一个场景模板"]
+    D --> J
+    E --> J
+    F --> J
+    J --> M{"书面规约状态"}
+    M -->|"complete"| N["full：完整判断"]
+    M -->|"partial 或 absent"| O["limited：声明可判断与不可判断结论"]
+    N --> K["生成单一 review-packet.md"]
+    O --> K
+    K --> L["启动独立 Reviewer"]
+    L --> P{"可完成必查断言？"}
+    P -->|"否"| Q["写 context-request.md 后停止"]
+    Q --> R["Host 重建 Packet，attempt 加一"]
+    R -->|"全新 Reviewer 会话"| L
+    P -->|"是"| S["写 review-result.md"]
+    S --> U{"多个可信结果仍有实质分歧？"}
+    U -->|"否"| V["主 Agent 核证并综合"]
+    U -->|"是"| W["发送到登记的长期裁决任务"]
+    W --> V

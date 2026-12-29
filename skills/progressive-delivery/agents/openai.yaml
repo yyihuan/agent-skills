@@ -1,0 +1,4 @@
+interface:
+  display_name: "Progressive Delivery"
+  short_description: "Drive a learnable delivery loop to pilot readiness"
+  default_prompt: "Use $progressive-delivery to move this work through a learnable delivery loop to pilot readiness."

@@ -1,0 +1,4 @@
+interface:
+  display_name: "DOC to DOCX via Word"
+  short_description: "Convert legacy .doc files with Microsoft Word"
+  default_prompt: "Use $doc-to-docx-word to convert this legacy .doc file into a .docx while preserving formatting."

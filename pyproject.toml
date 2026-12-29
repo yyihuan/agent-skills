@@ -1,0 +1,9 @@
+[project]
+name = "agent-skills-hub"
+version = "1.0.0"
+description = "本地 Skill 目录、安装入口与公开发布检查"
+requires-python = ">=3.11"
+dependencies = ["PyYAML>=6.0.2,<7"]
+
+[tool.uv]
+package = false

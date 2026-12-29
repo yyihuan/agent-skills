@@ -261,6 +261,69 @@ class LocalCase(unittest.TestCase):
             self.install()
         self.assertEqual(list(self.destination.iterdir()), [])
 
+    def test_repair_preserves_aliases_and_file_links(self):
+        self.install()
+        file = self.base / hub.LOCAL_FILE
+        records = json.loads(file.read_text())
+        links = records[self.config[0]]["links"]
+        renamed = self.destination / "previous.name"
+        guide = self.destination / "guide.md"
+        links[str(renamed)] = "skills/writer"
+        links[str(guide)] = "skills/reference/SKILL.md"
+        file.write_text(hub.as_json(records))
+        with contextlib.redirect_stdout(io.StringIO()):
+            hub.repair(self.root, self.cat, False)
+            self.assertFalse(renamed.exists() or guide.exists())
+            hub.repair(self.root, self.cat, True, str(guide))
+            self.assertTrue(guide.is_symlink() and guide.is_file())
+            self.assertFalse(renamed.exists())
+            hub.repair(self.root, self.cat, True)
+            self.assertTrue(renamed.is_symlink() and renamed.is_dir())
+            hub.check_local(self.root, self.cat)
+            hub.repair(self.root, self.cat, True)
+        self.assertEqual(file.read_text(), hub.as_json(records))
+
+    def test_repair_refuses_existing_file_broken_link_and_unregistered_target(self):
+        self.install()
+        one, two = self.destination / "reference", self.destination / "writer"
+        one.unlink()
+        two.unlink()
+        two.write_text("保留")
+        with self.assertRaises(guard.Refusal):
+            hub.repair(self.root, self.cat, True)
+        self.assertEqual(two.read_text(), "保留")
+        self.assertFalse(one.exists())
+        two.unlink()
+        two.symlink_to("unrelated")
+        with self.assertRaises(guard.Refusal):
+            hub.repair(self.root, self.cat, True)
+        self.assertEqual(two.readlink(), Path("unrelated"))
+        with self.assertRaises(guard.Refusal):
+            hub.repair(self.root, self.cat, True, self.destination / "unknown")
+        file = self.base / hub.LOCAL_FILE
+        data = json.loads(file.read_text())
+        data[self.config[0]]["links"][str(one)] = "../"
+        file.write_text(hub.as_json(data))
+        with self.assertRaises(guard.Refusal):
+            hub.repair(self.root, self.cat, True, one)
+        self.assertFalse(one.exists())
+
+    def test_repair_rolls_back_only_links_created_by_this_call(self):
+        self.install()
+        one, two = self.destination / "reference", self.destination / "writer"
+        one.unlink()
+        two.unlink()
+        symlink_to = Path.symlink_to
+        def race(path, *args, **kwargs):
+            if path == two:
+                path.write_text("keep me")
+            symlink_to(path, *args, **kwargs)
+        with patch.object(Path, "symlink_to", race), self.assertRaises(FileExistsError), \
+                contextlib.redirect_stdout(io.StringIO()):
+            hub.repair(self.root, self.cat, True)
+        self.assertFalse(one.is_symlink())
+        self.assertEqual(two.read_text(), "keep me")
+
     def test_scope_and_cycle_fail_before_audit_or_check(self):
         for key, change in (("writer", {"scope": "global"}), ("reference", {"requires": ["writer"]})):
             item = self.cat["skills"][key]
@@ -302,6 +365,42 @@ class LocalCase(unittest.TestCase):
         self.git("add", "-f", str(path))
         with self.assertRaisesRegex(guard.Refusal, "被忽略"):
             guard.audit(self.root, self.config)
+
+    def test_standalone_version_tags_must_reference_published_history(self):
+        published = self.git("rev-parse", "HEAD")
+        self.git("tag", "v1")
+        self.git("tag", "-a", "v2", "-m", "Second release")
+        self.git("tag", "-a", "v3", "-m", "pass" + "word = " + "example" + "Value888")
+        self.git("commit", "--allow-empty", "-m", "unpublished")
+        self.git("tag", "v4")
+        binding = (self.config[0], "private", "standalone")
+        def push_tag(tag, config=binding):
+            ref = "refs/tags/" + tag
+            oid = self.git("rev-parse", ref)
+            return guard.push(self.root, config, self.url, [f"{ref} {oid} {ref} " + "0" * 40])
+        with patch.object(guard, "check_remote"), patch.object(guard, "head_on_github", return_value=published):
+            self.assertEqual(push_tag("v1"), 0)
+            self.assertEqual(push_tag("v2"), 0)
+            with self.assertRaisesRegex(guard.Refusal, "标签说明"):
+                push_tag("v3")
+            with self.assertRaises(guard.Refusal):
+                push_tag("v4")
+            with self.assertRaises(guard.Refusal):
+                push_tag("v1", self.config)
+
+    def test_standalone_branch_is_checked_from_remote_main(self):
+        base = self.git("rev-parse", "HEAD")
+        self.git("checkout", "-b", "work")
+        (self.root / "SKILL.md").write_text("sample")
+        self.git("add", "SKILL.md")
+        self.git("commit", "-m", "new work")
+        tip = self.git("rev-parse", "HEAD")
+        lines = [f"refs/heads/work {tip} refs/heads/work " + "0" * 40]
+        binding = (self.config[0], "private", "standalone")
+        with patch.object(guard, "check_remote"), patch.object(guard, "head_on_github", return_value=base):
+            self.assertEqual(guard.push(self.root, binding, self.url, lines), 1)
+            with self.assertRaises(guard.Refusal):
+                guard.push(self.root, self.config, self.url, lines)
 
 
 class ContentCase(unittest.TestCase):

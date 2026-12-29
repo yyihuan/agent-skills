@@ -258,19 +258,45 @@ def audit(root, binding, rev=None, online=False):
     return len(files)
 
 
+def published_tag(root, repo, visibility, oid):
+    """独立仓库可标记已发布的 main 提交，无需为打版本标签绕过检查。"""
+    kind = git(root, "cat-file", "-t", oid)
+    if kind == "tag":
+        raw = git(root, "cat-file", "tag", oid, binary=True)
+        header, _, body = raw.partition(b"\n\n")
+        if b"type commit" not in header.splitlines():
+            raise Refusal("只允许直接指向提交的版本标签")
+        issues = inspect("标签说明", body, visibility)
+        if issues:
+            raise Refusal("\n".join(issues[:30]))
+    elif kind != "commit":
+        raise Refusal("标签目标必须是提交")
+    target = git(root, "rev-parse", oid + "^{commit}")
+    git(root, "merge-base", "--is-ancestor", target, head_on_github(repo))
+
+
 def push(root, binding, remote_url, lines):
-    repo, visibility, _ = binding
+    repo, visibility, kind = binding
     if slug(remote_url) != repo:
         raise Refusal("推送地址与本地仓库绑定不符")
     check_remote(repo, visibility)
     seen = set()
     for line in lines:
         src, new, dst, old = line.split()
-        if not (src == dst == "refs/heads/main" and new == git(root, "rev-parse", "HEAD")):
-            raise Refusal("此发布入口只发送当前 main 分支，并拒绝删除、标签和其他引用")
-        if not re.fullmatch(r"[a-f0-9]{40}", old):
-            raise Refusal("远端提交标识无效")
-        if old != "0" * 40:
+        if not all(re.fullmatch(r"[a-f0-9]{40}", oid) for oid in (new, old)):
+            raise Refusal("提交标识无效")
+        if src != dst or new == "0" * 40 or inspect("引用名称", dst.encode(), visibility):
+            raise Refusal("不接受引用改名、删除或敏感名称")
+        if kind == "standalone" and dst.startswith("refs/tags/") and old == "0" * 40:
+            published_tag(root, repo, visibility, new)
+            continue
+        if kind == "collection" and dst != "refs/heads/main":
+            raise Refusal("集合仓库只发送当前 main 分支")
+        if not dst.startswith("refs/heads/") or new != git(root, "rev-parse", "HEAD"):
+            raise Refusal("只能发送当前分支，不能改写标签")
+        if dst != "refs/heads/main" and old == "0" * 40:
+            old = head_on_github(repo)
+        elif old != "0" * 40:
             git(root, "merge-base", "--is-ancestor", old, new)
         revisions = git(root, "rev-list", new if old == "0" * 40 else old + ".." + new).splitlines()
         for rev in revisions:

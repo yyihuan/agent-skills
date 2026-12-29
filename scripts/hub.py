@@ -161,8 +161,11 @@ def check_text(root, files, visibility, available=None):
 
 def local_info(root, cat):
     p = root.parent / LOCAL_FILE
+    insist(not p.parent.is_symlink() and not p.is_symlink(), "本机记录路径不能是链接")
     insist(p.is_file(), "没有本机安装记录，普通检出不需要 --local")
-    return json.loads(p.read_text())[cat["repository"]]
+    records = json.loads(p.read_text())
+    insist(cat["repository"] in records, "本机没有该仓库的安装记录")
+    return records[cat["repository"]]
 
 
 @contextmanager
@@ -292,11 +295,69 @@ def scan(roots, cat, repo):
     print(f"找到 {total} 个候选入口。只读扫描不判定作者，不会自动发布。")
 
 
+@contextmanager
+def new_links():
+    created = []
+
+    def create(dst, src):
+        dst.symlink_to(src, target_is_directory=src.is_dir())
+        created.append((dst, src))
+        insist(dst.is_symlink() and dst.samefile(src), "入口回读失败")
+
+    try:
+        yield create
+    except BaseException:
+        for dst, src in reversed(created):
+            if dst.is_symlink() and dst.readlink() == src:
+                dst.unlink()
+        raise
+
+
+def global_roots():
+    return {(Path.home() / d).resolve() for d in (".codex/skills", ".agents/skills")}
+
+
+def repair(root, cat, apply, only=None):
+    """只补回已经登记且当前不存在的链接，保留迁移前的别名和文件入口。"""
+    info = local_info(root, cat)
+    selected = Path(only).expanduser().absolute() if only else None
+    packages = {registered(root, k, cat): e["scope"] for k, e in cat["skills"].items()}
+    upstream = {linked_source(root, cat, k) for k in info.get("sources", {})}
+    todo = []
+    count = 0
+    for name, rel in info["links"].items():
+        dst = Path(name).expanduser()
+        if selected and selected != dst:
+            continue
+        count += 1
+        insist(dst.is_absolute() and ".." not in dst.parts and ".git" not in dst.parts
+               and dst.parent.is_dir() and not dst.parent.resolve().is_relative_to(root),
+               f"入口父目录不存在或位置异常 {dst}")
+        insist(not Path(rel).is_absolute(), "登记目标须为仓库相对路径")
+        src = (root / rel).resolve()
+        package = next((p for p in packages if src.is_relative_to(p)), None)
+        insist(src.exists() and (package or src in upstream) and ".git" not in src.parts,
+               f"恢复目标缺失或不在已登记的源码范围 {rel}")
+        if dst.parent.resolve() in global_roots() and src not in upstream:
+            insist(packages[package] == "global" and src == package, "不能将项目或文件入口恢复到全局")
+        if dst.is_symlink() and dst.exists() and dst.samefile(src):
+            continue
+        insist(not os.path.lexists(dst), f"保留原有文件或链接 {dst}")
+        todo.append((dst, src))
+    insist(not selected or count == 1, "指定入口未登记或记录重复")
+    print(f"核对 {count} 个已登记入口，缺失 {len(todo)} 个")
+    for dst, src in todo:
+        print(f"{'恢复' if apply else '预览'} {dst} -> {src}")
+    if apply and todo:
+        with new_links() as create:
+            for dst, src in todo:
+                create(dst, src)
+
+
 def install(root, cat, key, dest, apply):
     insist(key in cat["skills"], f"未登记 {key}")
     target = Path(dest).expanduser().resolve()
-    global_roots = {(Path.home() / d).resolve() for d in (".codex/skills", ".agents/skills")}
-    if target in global_roots:
+    if target in global_roots():
         insist(cat["skills"][key]["scope"] == "global", "项目专用条目不能安装到全局入口")
     insist(not target.is_relative_to(root), "安装目录必须位于源码库外")
     pairs, todo = [], []
@@ -317,20 +378,12 @@ def install(root, cat, key, dest, apply):
 
     print(f"{'登记' if apply else '将登记'} {len(pairs)} 个入口到 {root.parent / LOCAL_FILE}")
     if apply:
-        created = []
-        try:
-            with record_installation(root, cat, pairs):
-                target.mkdir(parents=True, exist_ok=True)
-                for dst, src in todo:
-                    dst.symlink_to(src, target_is_directory=True)
-                    created.append((dst, src))
-                for dst, src in pairs:
-                    insist(dst.is_symlink() and (dst / "SKILL.md").samefile(src / "SKILL.md"), "入口回读失败")
-        except BaseException:
-            for dst, src in reversed(created):
-                if dst.is_symlink() and dst.readlink() == src:
-                    dst.unlink()
-            raise
+        with new_links() as create, record_installation(root, cat, pairs):
+            target.mkdir(parents=True, exist_ok=True)
+            for dst, src in todo:
+                create(dst, src)
+            for dst, src in pairs:
+                insist(dst.is_symlink() and (dst / "SKILL.md").samefile(src / "SKILL.md"), "入口回读失败")
 
 
 def protect(root, cat, apply):
@@ -387,12 +440,14 @@ def main():
     sub.add_parser("scan").add_argument("paths", nargs="+")
     sub.add_parser("verify")
     sub.add_parser("audit")
-    for op in ("index", "protect", "install", "sync", "register"):
+    for op in ("index", "protect", "install", "sync", "register", "repair"):
         cmd = sub.add_parser(op)
         if op in ("install", "sync", "register"):
             cmd.add_argument("key")
         if op == "install":
             cmd.add_argument("--to", required=True, help="技能根目录，程序自动追加 Skill 名")
+        if op == "repair":
+            cmd.add_argument("--only", help="只核对这一条原入口路径")
         if op == "register":
             cmd.add_argument("--title", required=True)
             cmd.add_argument("--scope", choices=["global", "project", "workbuddy"], required=True)
@@ -412,6 +467,8 @@ def main():
         check(root, cat, args.local)
     elif action == "install":
         install(root, cat, args.key, args.to, args.apply)
+    elif action == "repair":
+        repair(root, cat, args.apply, args.only)
     elif action == "sync":
         registered(root, args.key, cat)
         diff = compare(root, cat, args.key, args.apply)

@@ -380,6 +380,142 @@ class LocalCase(unittest.TestCase):
                 guard.audit(self.root, self.config)
             self.cat["skills"][key] = before
 
+    def public_collection(self):
+        home = self.base / "public"
+        home.mkdir()
+        guard.git(home, "init", "-b", "main")
+        shared = dict(repository="sample/shared", visibility="public", skills={})
+        for name in ("common", "helper"):
+            directory = home / guard.folder(name)
+            directory.mkdir(parents=True)
+            (directory / "SKILL.md").write_text(f"---\nname: {name}\ndescription: 示例\n---\n\n# 示例\n")
+            shared["skills"][name] = dict(title="用途", scope="project", needs="Python")
+        shared["skills"]["helper"]["requires"] = ["common"]
+        (home / "catalog.json").write_text(hub.as_json(shared))
+        self.cat["skills"]["writer"]["requires_public"] = ["helper"]
+        self.save_catalog()
+        return home, shared
+
+    def test_shared_dependencies_use_their_own_records_and_roll_back_together(self):
+        home, shared = self.public_collection()
+        record = self.base / hub.LOCAL_FILE
+        with patch.object(hub, "HOME", home), contextlib.redirect_stdout(io.StringIO()):
+            hub.check(self.root, self.cat)
+            self.install(False)
+            self.assertFalse(record.exists())
+            with patch.object(hub, "replace", side_effect=OSError), self.assertRaises(OSError):
+                self.install()
+            self.assertFalse(record.exists())
+            self.assertEqual(list(self.destination.iterdir()), [])
+            self.install()
+            before = record.read_bytes()
+            self.install()
+            self.assertEqual(record.read_bytes(), before)
+            for root, cat, expected in ((home, shared, {"common", "helper"}),
+                                        (self.root, self.cat, {"writer", "reference"})):
+                links = hub.local_info(root, cat)["links"]
+                self.assertEqual(set(links.values()), {"skills/" + name for name in expected})
+                for name in expected:
+                    self.assertTrue((self.destination / name).samefile(root / guard.folder(name)))
+                hub.check_local(root, cat)
+            (self.destination / "helper").unlink()
+            hub.repair(home, shared, True)
+            self.assertTrue((self.destination / "helper").samefile(home / "skills/helper"))
+
+    def test_shared_dependency_rejects_wrong_direction_missing_scope_and_collision(self):
+        home, shared = self.public_collection()
+        shared["skills"]["common"]["requires_public"] = ["writer"]
+        with self.assertRaises(guard.Refusal):
+            guard.parse_catalog(hub.as_json(shared))
+        item = self.cat["skills"]["writer"]
+        for value in ("common", ["../common"], [None]):
+            item["requires_public"] = value
+            with self.assertRaises(guard.Refusal):
+                guard.parse_catalog(hub.as_json(self.cat))
+        with patch.object(hub, "HOME", home):
+            item["requires_public"] = ["unknown"]
+            with self.assertRaisesRegex(guard.Refusal, "未登记"):
+                self.install()
+            item.update(requires_public=["helper"], requires=[], scope="global")
+            with self.assertRaisesRegex(guard.Refusal, "全局"):
+                self.install()
+            item.update(scope="project", requires=["common"])
+            self.write_skill("common")
+            with self.assertRaisesRegex(guard.Refusal, "同名目标冲突"):
+                self.install()
+        self.assertFalse(self.destination.exists())
+
+    def test_public_export_works_without_maintainer_paths(self):
+        self.cat["visibility"] = "public"
+        self.cat["skills"]["writer"]["source"] = "linked"
+        self.install()
+        self.assertTrue((self.destination / "writer").samefile(self.root / "skills/writer"))
+        with contextlib.redirect_stdout(io.StringIO()):
+            hub.check_local(self.root, self.cat)
+        with self.assertRaisesRegex(guard.Refusal, "未配置上游"):
+            hub.compare(self.root, self.cat, "writer", True)
+        self.cat["visibility"] = "private"
+        with self.assertRaisesRegex(guard.Refusal, "未配置上游"):
+            self.install()
+
+    def test_hook_uses_management_config_and_runs_only_after_success(self):
+        self.install()
+        hook = self.base / ".local" / "update directory"
+        hook.write_text('#!/bin/sh\n[ "$1" = "--no-open" ] || exit 1\necho ok >> .local/out\n')
+        hook.chmod(0o700)
+        log = hook.parent / "out"
+        other = self.base / "other"
+        other.mkdir()
+        guard.git(other, "init", "-b", "main")
+        guard.git(other, "config", "--local", "skillhub.catalogHook", str(hook))
+
+        def invoke(*args):
+            with patch.object(sys, "argv", ["hub", *args]), contextlib.redirect_stdout(io.StringIO()):
+                hub.main()
+
+        with patch.object(hub, "HOME", self.root):
+            hub.refresh_catalog(other)
+            invoke("check", "--local")
+            self.git("config", "--local", "skillhub.catalogHook", str(hook))
+            invoke("check")
+            invoke("index")
+            invoke("list")
+            self.assertFalse(log.exists())
+            invoke("index", "--apply")
+            invoke("check", "--local")
+            hub.refresh_catalog(other)
+            self.assertEqual(log.read_text().splitlines(), ["ok"] * 3)
+            (self.destination / "reference").unlink()
+            with self.assertRaises(guard.Refusal):
+                invoke("check", "--local")
+            self.write_skill("new-item")
+            cmd = ("register", "new-item", "--title", "新工具", "--needs", "Python", "--scope", "project")
+            invoke(*cmd)
+            self.assertEqual(log.read_text().splitlines(), ["ok"] * 3)
+            invoke(*cmd, "--apply")
+            self.assertEqual(log.read_text().splitlines(), ["ok"] * 4)
+            hook.write_text("#!/bin/sh\nexit 1\n")
+            with self.assertRaisesRegex(guard.Refusal, "管理操作已完成"):
+                invoke("index", "--apply")
+
+    def test_hook_rejects_untrusted_paths(self):
+        local = self.base / ".local"
+        local.mkdir()
+        foreign = self.base / "foreign"
+        foreign.write_text("#!/bin/sh\nexit 0\n")
+        foreign.chmod(0o700)
+        alias = local / "alias"
+        alias.symlink_to(foreign)
+        writable = local / "writable"
+        writable.write_text(foreign.read_text())
+        writable.chmod(0o777)
+        with patch.object(hub, "HOME", self.root), patch.object(hub, "run") as execute:
+            for path in [foreign, alias, writable, "relative"]:
+                self.git("config", "--local", "skillhub.catalogHook", str(path))
+                with self.assertRaisesRegex(guard.Refusal, "目录更新程序"):
+                    hub.refresh_catalog(self.root)
+            execute.assert_not_called()
+
     def test_register_checks_sibling_links_and_dependencies(self):
         file = self.write_skill("task") / "SKILL.md"
         before = file.read_text()

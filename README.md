@@ -11,6 +11,9 @@
 | 流程改了，文档里怎么还挂着旧图？ | [文档图表](https://github.com/yyihuan/document-diagrams-skill) | 可审阅的图源、SVG 和过期检查 |
 | 同一段经历，简历和求职信各写什么？ | [牛马](https://github.com/yyihuan/reincarnate-niuma-skill) | 两遍读简历，保留两封信来比较 |
 | 旧表格还要接着填，签字栏能留下来吗？ | [Word 转档](skills/doc-to-docx-word/README.md) | 本机另存的 DOCX 和需要复看的版面细节 |
+| 一张 DOI 清单里，还有哪些论文没拿到？ | [按 DOI 下载论文](skills/openpaper-download/README.md) | 先核对已有 PDF，再分批处理缺项 |
+| 今天总结的经验，过几天还值得留下吗？ | [知识整理](skills/knowledge-capture/README.md) | 本机保存待审候选，逐条决定去留 |
+| 一张标签上有好几个码，怎么逐个核对？ | [二维码与条码识别](skills/qr-reader/README.md) | 单张识别和按图片汇总的批量结果 |
 | 导入成功却断了线，再点一次会怎样？ | [渐进交付](skills/progressive-delivery/README.md) | 能复现故障、查到实际结果的验证办法 |
 | 两张成功截图，能证明数据没有写重吗？ | [独立评审](skills/independent-review/README.md) | 一份标明依据和缺口的评审意见 |
 | 说好只试一条，怎样约束自动重试？ | [受控试用](skills/controlled-pilot/README.md) | 试用范围、停止条件和事后核对办法 |
@@ -75,6 +78,10 @@ cd agent-skills
 ```
 
 `install --apply` 同时更新 `../.local/installations.json`，可用 `check --local` 检测断链。各仓库按 `owner/repo` 分开记录。`links` 从入口绝对路径或 `~/` 路径映射到相对仓库的目标路径。`sources` 从导出项标识映射到上游目录，`dependencies` 列出本机必需文件。后两项由维护者按实际环境填写，自动安装保留其他记录。
+
+私有集合可以用 `--requires-public 标识` 登记对本公开合集的依赖。两库并排检出后，安装时一次核对全部目标，入口按各自归属登记。公开的 `linked` 条目可以直接安装仓库中的副本。维护机若已配置上游，就链接上游源码，并在本机检查时核对导出版本。
+
+需要联动个人目录时，可在管理仓库的 Git 本地配置中，将 `skillhub.catalogHook` 设为工作区 `../.local/` 内可信程序的绝对路径。默认关闭。程序须由当前用户拥有，其他人不可写。管理本库和并排检出的集合时，`register --apply`、`index --apply`、`sync --apply` 或 `check --local` 成功后，工具会在工作区根目录运行该程序并传入 `--no-open`。程序失败时，管理操作已经完成，修复后用 `check --local` 重试即可。普通预览和 `check` 保持只读。移除配置用 `git config --local --unset skillhub.catalogHook`。
 
 手册原件混有现场记录时，只收录人工审阅后的通用部分。本机记录的可选 `reviewed_copies` 用副本的库内相对路径作键，分别记录 `source`（本机原件路径）、`source_sha256` 和 `copy_sha256`。任一端内容改变都会使 `check --local` 提示复核。两份摘要分别从各自的完整文件字节计算，禁止直接同步未审阅的原件。
 

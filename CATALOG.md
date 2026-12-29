@@ -13,3 +13,6 @@
 | [explain-artifact](https://github.com/yyihuan/explain-artifact-skill) | 从读者的问题出发组织讲稿和 HTML | 通用 | 独立仓库 | 按需联用图表与澄清 Skill |
 | [ignorance-trial](https://github.com/yyihuan/ignorance-trial-skill) | 识别会改变决策的未知条件 | 通用 | 独立仓库 | 仅重建阅读页需要 Python 和 Pandoc |
 | [reincarnate-niuma](https://github.com/yyihuan/reincarnate-niuma-skill) | 按岗位选择经历，准备简历和求职信 | 通用 | 独立仓库 | 候选人的事实材料只放在申请项目 |
+| [openpaper-download](./skills/openpaper-download/SKILL.md) | 按 DOI 清单分批下载论文，核对已有 PDF | 项目 | 本仓库 | Node.js、Playwright 与本地浏览器 |
+| [knowledge-capture](./skills/knowledge-capture/SKILL.md) | 把可复用的经验整理成待审知识，手动决定是否保留 | 原项目 | 原项目导出 | Node.js、sqlite3，候选记录保存在指定的本机目录 |
+| [qr-reader](./skills/qr-reader/SKILL.md) | 从单张或多张图片中读取二维码和条形码 | WorkBuddy | 本仓库 | uv、Python 3.11+、OpenCV、pyzbar、Pillow 和系统 ZBar |

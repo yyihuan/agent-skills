@@ -1,4 +1,4 @@
-"""按清单管理自建 Skill。默认仅读取，写操作必须有 --apply。"""
+"""按清单管理自建 Skill。修改源码和安装需要 --apply，本机检查可联动已配置的目录。"""
 from __future__ import annotations
 
 import argparse
@@ -160,17 +160,21 @@ def check_text(root, files, visibility, available=None):
     insist(not problems, "\n".join(problems[:30]))
 
 
-def local_info(root, cat):
+def local_info(root, cat, *, optional=False):
     p = root.parent / LOCAL_FILE
     insist(not p.parent.is_symlink() and not p.is_symlink(), "本机记录路径不能是链接")
+    if optional and not p.exists():
+        return {}
     insist(p.is_file(), "没有本机安装记录，普通检出不需要 --local")
     records = json.loads(p.read_text())
+    if optional:
+        return records.get(cat["repository"], {})
     insist(cat["repository"] in records, "本机没有该仓库的安装记录")
     return records[cat["repository"]]
 
 
 @contextmanager
-def record_installation(root, cat, pairs):
+def record_installation(root, pairs):
     """串行更新并排检出的集合共用的记录。链接失败时保留原记录。"""
     path = root.parent / LOCAL_FILE
     insist(not path.parent.is_symlink() and not path.is_symlink(), "本机记录路径不能是链接")
@@ -179,15 +183,17 @@ def record_installation(root, cat, pairs):
     try:
         fcntl.flock(lock, fcntl.LOCK_EX)
         records = json.loads(path.read_text()) if path.exists() else {}
-        info = records.setdefault(cat["repository"], {})
-        links = info.setdefault("links", {})
-        existing = {Path(k).expanduser(): v for k, v in links.items()}
-        for dst, src in pairs:
+        owners = {Path(k).expanduser(): slug for slug, data in records.items() for k in data.get("links", {})}
+        for dst, src, base, repo in pairs:
+            insist(base.parent == root.parent, "跨库安装须共用同一份本机记录")
+            insist(owners.get(dst, repo) == repo, f"入口已登记在另一集合中 {dst}")
+            links = records.setdefault(repo, {}).setdefault("links", {})
+            existing = {Path(k).expanduser(): v for k, v in links.items()}
             if dst in existing:
-                insist((root / existing[dst]).resolve() == src, f"本机原登记与目标不一致 {dst}")
+                insist((base / existing[dst]).resolve() == src, f"本机原登记与目标不一致 {dst}")
             else:
                 key = "~/" + str(dst.relative_to(Path.home())) if dst.is_relative_to(Path.home()) else str(dst)
-                links[key] = os.path.relpath(src, root)
+                links[key] = os.path.relpath(src, base)
         yield
         data = as_json(records)
         if not path.exists() or path.read_text() != data:
@@ -198,7 +204,9 @@ def record_installation(root, cat, pairs):
 
 def linked_source(root, cat, key):
     insist(cat["skills"][key].get("source") == "linked", "该项不使用原项目导出")
-    p = Path(local_info(root, cat)["sources"][key]).expanduser().resolve(strict=True)
+    sources = local_info(root, cat).get("sources", {})
+    insist(key in sources, f"{key} 未配置上游目录，无法同步")
+    p = Path(sources[key]).expanduser().resolve(strict=True)
     insist(not p.is_relative_to(root) and (p / "SKILL.md").is_file(), "原项目路径有误")
     return p
 
@@ -235,8 +243,11 @@ def check_local(root, cat):
         if not actual.is_symlink() or not actual.exists() or actual.resolve() != expected.resolve():
             problems.append("入口不匹配 " + src)
     for key, item in cat["skills"].items():
-        if item.get("source") == "linked" and compare(root, cat, key):
-            problems.append(f"{key} 的导出副本需要更新")
+        if item.get("source") == "linked":
+            if cat["visibility"] == "public" and key not in info.get("sources", {}):
+                continue  # 普通用户可直接安装完整的公开导出版本。
+            if compare(root, cat, key):
+                problems.append(f"{key} 的导出副本需要更新")
     for raw in info.get("dependencies", []):
         if not Path(raw).expanduser().exists():
             problems.append(f"本机依赖缺失 {raw}")
@@ -259,8 +270,28 @@ def check_local(root, cat):
           f"{len(info.get('dependencies', []))} 个本机依赖")
 
 
+def packages_for(root, cat, keys):
+    """仅允许私有集合从管理工具所在公开集合引入依赖，不从清单加载任意仓库路径。"""
+    order = dependency_order(cat["skills"], keys)
+    refs = [(k, dep) for k in order for dep in cat["skills"][k].get("requires_public", [])]
+    if refs:
+        public = read_catalog(HOME)
+        insist(cat["visibility"] == "private" and public["visibility"] == "public"
+               and public["repository"] != cat["repository"], "跨库依赖须指向管理工具所在的公开集合")
+        shared = dependency_order(public["skills"], [dep for _, dep in refs])
+        for key, dep in refs:
+            if cat["skills"][key]["scope"] == "global":
+                insist(public["skills"][dep]["scope"] == "global", f"{dep} 不适合全局安装")
+        for dep in shared:
+            yield HOME, public, dep
+    for key in order:
+        yield root, cat, key
+
+
 def check(root, cat, local=False):
-    dependency_order(cat["skills"], cat["skills"])
+    for base, source, key in packages_for(root, cat, cat["skills"]):
+        if base != root:
+            frontmatter(registered(base, key, source) / "SKILL.md")
     refs = submodules(root)
     declared = {folder(k) for k, v in cat["skills"].items() if v.get("source") == "submodule"}
     insist(declared == set(refs), "子模块和清单不一致")
@@ -370,18 +401,21 @@ def repair(root, cat, apply, only=None):
 def install(root, cat, key, dest, apply):
     insist(key in cat["skills"], f"未登记 {key}")
     target = Path(dest).expanduser().resolve()
-    if target in global_roots():
-        insist(cat["skills"][key]["scope"] == "global", "项目专用条目不能安装到全局入口")
-    insist(not target.is_relative_to(root), "安装目录必须位于源码库外")
     pairs, todo = [], []
-    for k in dependency_order(cat["skills"], [key]):
-        src = registered(root, k, cat)
-        if cat["skills"][k].get("source") == "linked":
-            src = linked_source(root, cat, k)
+    for base, source, k in packages_for(root, cat, [key]):
+        insist(base.parent == root.parent, "跨库安装须将两个集合并排检出")
+        if target in global_roots():
+            insist(source["skills"][k]["scope"] == "global", "项目专用条目不能安装到全局入口")
+        insist(not target.is_relative_to(base), "安装目录必须位于源码库外")
+        src = registered(base, k, source)
+        if source["skills"][k].get("source") == "linked" and (
+                source["visibility"] == "private" or k in local_info(base, source, optional=True).get("sources", {})):
+            src = linked_source(base, source, k)
+            insist(not target.is_relative_to(src), "安装目录不能包含在上游源码内")
         frontmatter(src / "SKILL.md")
         dst = target / src.name
         insist(dst not in [pair[0] for pair in pairs], f"同名目标冲突 {dst}")
-        pairs.append((dst, src))
+        pairs.append((dst, src, base, source["repository"]))
         if dst.is_symlink() and dst.resolve() == src:
             print(f"已安装 {dst}")
             continue
@@ -391,11 +425,11 @@ def install(root, cat, key, dest, apply):
 
     print(f"{'登记' if apply else '将登记'} {len(pairs)} 个入口到 {root.parent / LOCAL_FILE}")
     if apply:
-        with new_links() as create, record_installation(root, cat, pairs):
+        with new_links() as create, record_installation(root, pairs):
             target.mkdir(parents=True, exist_ok=True)
             for dst, src in todo:
                 create(dst, src)
-            for dst, src in pairs:
+            for dst, src, _, _ in pairs:
                 insist(dst.is_symlink() and (dst / "SKILL.md").samefile(src / "SKILL.md"), "入口回读失败")
 
 
@@ -444,6 +478,25 @@ def verify(root, cat):
         print(f"{repo} · {cat['visibility']} · {expected}")
 
 
+def refresh_catalog(root):
+    """本机显式启用的联动。只读取管理仓库的本地配置，不信任被管理的仓库。"""
+    if root.parent != HOME.parent:
+        return
+    try:
+        path = git(HOME, "config", "--local", "--default", "", "--get", "skillhub.catalogHook")
+        if not path:
+            return
+        hook = Path(path)
+        local = HOME.parent / ".local"
+        insist(hook.is_absolute() and hook.is_relative_to(local) and hook.resolve() == hook
+               and hook.is_file() and hook.stat().st_uid == os.getuid()
+               and not hook.stat().st_mode & 0o022 and os.access(hook, os.X_OK),
+               "目录更新程序须为工作区 .local 中本人拥有且其他人不可写的可执行文件")
+        run(str(hook), "--no-open", cwd=HOME.parent)
+    except (OSError, Refusal) as exc:
+        raise Refusal(f"管理操作已完成，本机目录更新失败。请检查 skillhub.catalogHook 后重试 check --local。{exc}") from exc
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--repo", type=Path, default=HOME, help="所管理的集合仓库，默认为管理工具所在库")
@@ -466,6 +519,7 @@ def main():
             cmd.add_argument("--scope", choices=["global", "project", "workbuddy"], required=True)
             cmd.add_argument("--needs", required=True)
             cmd.add_argument("--requires", action="append", default=[], help="必须一起安装的同级标识，可重复")
+            cmd.add_argument("--requires-public", action="append", default=[], help="私有条目依赖的公开标识，可重复")
         cmd.add_argument("--apply", action="store_true")
     args = parser.parse_args()
     root = args.repo.expanduser().resolve()
@@ -498,7 +552,12 @@ def main():
             cat["skills"][args.key] = {"title": args.title, "scope": args.scope, "needs": args.needs}
             if args.requires:
                 cat["skills"][args.key]["requires"] = args.requires
+            if args.requires_public:
+                cat["skills"][args.key]["requires_public"] = args.requires_public
             parse_catalog(as_json(cat))
+            for base, source, key in packages_for(root, cat, [args.key]):
+                if base != root:
+                    frontmatter(registered(base, key, source) / "SKILL.md")
             d = registered(root, args.key, cat)
             frontmatter(d / "SKILL.md")
             prefixes = tuple(folder(k) + "/" for k in cat["skills"])
@@ -515,6 +574,9 @@ def main():
             replace(root / "CATALOG.md", result)
         else:
             print(result)
+    if ((action in ("index", "register", "sync") and args.apply)
+            or (action == "check" and args.local)):
+        refresh_catalog(root)
 
 
 if __name__ == "__main__":

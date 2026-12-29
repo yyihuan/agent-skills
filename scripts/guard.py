@@ -114,6 +114,13 @@ def parse_catalog(raw):
             raise Refusal(f"{key} 缺少用途、范围或依赖")
         if entry.get("source", "local") not in {"local", "linked", "submodule"}:
             raise Refusal(f"{key} 的来源类型无效")
+        if "requires_public" in entry:
+            deps = entry["requires_public"]
+            if (data["visibility"] != "private" or not isinstance(deps, list)
+                    or not all(isinstance(dep, str) for dep in deps)):
+                raise Refusal(f"{key} 的 requires_public 只能用于私有集合，须为公开标识列表")
+            for dep in deps:
+                folder(dep)
     dependency_order(data["skills"], data["skills"])
     return data
 

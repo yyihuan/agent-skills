@@ -1,0 +1,4 @@
+interface:
+  display_name: "Knowledge Capture"
+  short_description: "Propose and safely stage knowledge candidates"
+  default_prompt: "Use $knowledge-capture to propose reusable knowledge from this work and stage only sanitized candidates for my approval."

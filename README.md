@@ -1,6 +1,22 @@
 # Agent Skills
 
-在一处维护自己的 Skill，让原项目继续从熟悉的路径调用。查找用途和依赖，请看[全部 Skill](CATALOG.md)。已有独立发布历史的 Skill 作为 Git 子模块保留，各自的版本由本仓库固定。
+我把和 Agent 一起做事时反复用到的方法，整理成了这组 Skill。有些只管一件小事，比如把旧 Word 表格转好。有些花了更久，比如让一个没听过前因后果的读者，指出简历里哪段经历没讲清楚。
+
+下面每个问题都连着一篇短说明和一个例子。
+
+| 我遇到的问题 | Skill | 可以看到什么 |
+| --- | --- | --- |
+| 想做个练唱歌的工具，第一版先做什么？ | [无知审判](https://github.com/yyihuan/ignorance-trial-skill) | 一个会改变原型方向的问题 |
+| 怎样让读者看懂频谱上一根线的变化？ | [教学讲解文档](https://github.com/yyihuan/explain-artifact-skill) | 从读者的预测写到讲稿和网页 |
+| 流程改了，文档里怎么还挂着旧图？ | [文档图表](https://github.com/yyihuan/document-diagrams-skill) | 可审阅的图源、SVG 和过期检查 |
+| 同一段经历，简历和求职信各写什么？ | [牛马](https://github.com/yyihuan/reincarnate-niuma-skill) | 两遍读简历，保留两封信来比较 |
+| 旧表格还要接着填，签字栏能留下来吗？ | [Word 转档](skills/doc-to-docx-word/README.md) | 本机另存的 DOCX 和需要复看的版面细节 |
+| 导入成功却断了线，再点一次会怎样？ | [渐进交付](skills/progressive-delivery/README.md) | 能复现故障、查到实际结果的验证办法 |
+| 两张成功截图，能证明数据没有写重吗？ | [独立评审](skills/independent-review/README.md) | 一份标明依据和缺口的评审意见 |
+| 说好只试一条，怎样约束自动重试？ | [受控试用](skills/controlled-pilot/README.md) | 试用范围、停止条件和事后核对办法 |
+| 两个项目用同一个 Skill，改哪一份才生效？ | [Skill 管理](skills/skill-hub/README.md) | 源码、安装入口和发布版本的对应关系 |
+
+查安装名称、依赖和适用范围，见[完整目录](CATALOG.md)。已有独立发布历史的项目以 Git 子模块保留，合集固定各自的提交。
 
 ## 开始使用
 
@@ -25,7 +41,12 @@ cd agent-skills
 
 这句路由与 Skill 描述负责匹配请求。实际提交和推送可以另用下方的 Git Hook 核对。工具不会后台扫描，也不会自动上传。
 
+<details>
+<summary>展开查看从收录到发布的流程图</summary>
+
 ![Skill 从归属判断到安装和远端核验的分支](docs/diagrams/skill-lifecycle.svg)
+
+</details>
 
 ## 维护
 
